@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.Team
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -56,9 +57,22 @@ fun AuctionScreen(
     var currentOverlay by remember { mutableStateOf(AuctionOverlay.NONE) }
     
     val auctionState by viewModel.uiState.collectAsState()
-
-    val teams = listOf("RIT FC" to 84, "THUNDER FC" to 112, "MADRID FC" to 137, "CITY FC" to 91, "UNITED FC" to 200)
+    val sortedTeams = viewModel.getSortedTeams()
+    val (inc1, inc2) = viewModel.getDynamicIncrements()
+    val maxBidAllowed = viewModel.getCurrentUserPurse()
     val isHost = true
+
+    var bidToastMessage by remember { mutableStateOf("") }
+    var showBidToast by remember { mutableStateOf(false) }
+
+    LaunchedEffect(auctionState.currentHighestBid) {
+        if (auctionState.currentHighestBid > viewModel.startingPrice && auctionState.currentHighestBidderId != null) {
+            bidToastMessage = "NEW BID: ${auctionState.currentHighestBidderId} at ${auctionState.currentHighestBid} Cr"
+            showBidToast = true
+            kotlinx.coroutines.delay(1500)
+            showBidToast = false
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -106,7 +120,7 @@ fun AuctionScreen(
         Scaffold(
             topBar = {
                 Column {
-                    LivePurseStrip(teams)
+                    LivePurseStrip(sortedTeams)
                     Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, GeoAccentAmber, Color.Transparent))))
                     Row(
                         modifier = Modifier.fillMaxWidth().background(GeoBackground).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -169,7 +183,9 @@ fun AuctionScreen(
                     // 6. Bidding Controls
                     BiddingControls(
                         currentBid = auctionState.currentHighestBid,
-                        increment = viewModel.bidIncrement,
+                        inc1 = inc1,
+                        inc2 = inc2,
+                        maxBidAllowed = maxBidAllowed,
                         onBid = { amount -> viewModel.placeBid(amount) }
                     )
                     
@@ -197,6 +213,23 @@ fun AuctionScreen(
                         }
                     }
                 }
+                
+                // Bid Toast
+                AnimatedVisibility(
+                    visible = showBidToast,
+                    enter = fadeIn() + slideInVertically(initialOffsetY = { -50 }),
+                    exit = fadeOut() + slideOutVertically(targetOffsetY = { -50 }),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .background(GeoAccentEmerald, RoundedCornerShape(20.dp))
+                            .border(1.dp, GeoAccentAmber.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text(bidToastMessage, fontSize = 12.sp, fontWeight = FontWeight.Black, color = Color.White, letterSpacing = 1.sp)
+                    }
+                }
             }
         }
     }
@@ -218,7 +251,7 @@ fun DrawerItem(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-fun LivePurseStrip(teams: List<Pair<String, Int>>) {
+fun LivePurseStrip(teams: List<Team>) {
     LazyRow(
         modifier = Modifier.fillMaxWidth().background(GeoSurface).padding(vertical = 10.dp, horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -228,9 +261,9 @@ fun LivePurseStrip(teams: List<Pair<String, Int>>) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(10.dp).background(GeoAccentAmber, CircleShape))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(team.first, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = GeoTextSecondary)
+                Text(team.name, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = GeoTextSecondary)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("${team.second} Cr", fontSize = 14.sp, fontWeight = FontWeight.Black, color = GeoAccentEmerald)
+                Text("${team.purseRemaining} Cr", fontSize = 14.sp, fontWeight = FontWeight.Black, color = GeoAccentEmerald)
             }
             Spacer(modifier = Modifier.width(24.dp))
             Box(modifier = Modifier.width(1.dp).height(12.dp).background(GeoBorder))
@@ -383,9 +416,11 @@ fun CircularTimer(seconds: Int) {
 }
 
 @Composable
-fun BiddingControls(currentBid: Int, increment: Int, onBid: (Int) -> Unit) {
-    val centerBid = currentBid + increment
-    val bigJump = increment * 5
+fun BiddingControls(currentBid: Int, inc1: Int, inc2: Int, maxBidAllowed: Int, onBid: (Int) -> Unit) {
+    val centerBid = currentBid + inc1
+    
+    val canBidInc1 = (currentBid + inc1) <= maxBidAllowed
+    val canBidInc2 = (currentBid + inc2) <= maxBidAllowed
     
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -401,39 +436,42 @@ fun BiddingControls(currentBid: Int, increment: Int, onBid: (Int) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Button(
-                    onClick = { onBid(increment) },
+                    onClick = { onBid(inc1) },
+                    enabled = canBidInc1,
                     modifier = Modifier.weight(1f).height(56.dp),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GeoSurface)
+                    colors = ButtonDefaults.buttonColors(containerColor = GeoSurface, disabledContainerColor = GeoSurface.copy(alpha = 0.5f))
                 ) {
-                    Text("+$increment Cr", fontSize = 16.sp, fontWeight = FontWeight.Black, color = Color.White)
+                    Text("+$inc1 Cr", fontSize = 16.sp, fontWeight = FontWeight.Black, color = if (canBidInc1) Color.White else GeoTextSecondary)
                 }
                 
                 Button(
-                    onClick = { onBid(increment) },
+                    onClick = { onBid(inc1) },
+                    enabled = canBidInc1,
                     modifier = Modifier.weight(1.5f).height(56.dp),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GeoAccentEmerald)
+                    colors = ButtonDefaults.buttonColors(containerColor = GeoAccentEmerald, disabledContainerColor = GeoAccentEmerald.copy(alpha = 0.3f))
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("BID", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha=0.7f), letterSpacing = 1.sp)
-                        Text("$centerBid Cr", fontSize = 20.sp, fontWeight = FontWeight.Black, color = Color.White)
+                        Text("BID", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (canBidInc1) Color.White.copy(alpha=0.7f) else GeoTextSecondary, letterSpacing = 1.sp)
+                        Text("$centerBid Cr", fontSize = 20.sp, fontWeight = FontWeight.Black, color = if (canBidInc1) Color.White else GeoTextSecondary)
                     }
                 }
                 
                 Button(
-                    onClick = { onBid(bigJump) },
+                    onClick = { onBid(inc2) },
+                    enabled = canBidInc2,
                     modifier = Modifier.weight(1f).height(56.dp),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GeoSurface)
+                    colors = ButtonDefaults.buttonColors(containerColor = GeoSurface, disabledContainerColor = GeoSurface.copy(alpha = 0.5f))
                 ) {
-                    Text("+$bigJump Cr", fontSize = 16.sp, fontWeight = FontWeight.Black, color = Color.White)
+                    Text("+$inc2 Cr", fontSize = 16.sp, fontWeight = FontWeight.Black, color = if (canBidInc2) Color.White else GeoTextSecondary)
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("BID INCREMENT: ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = GeoTextSecondary)
-                Text("$increment Cr", fontSize = 12.sp, fontWeight = FontWeight.Black, color = GeoAccentAmber)
+                Text("$inc1 Cr", fontSize = 12.sp, fontWeight = FontWeight.Black, color = GeoAccentAmber)
             }
         }
     }
@@ -600,26 +638,33 @@ fun UnsoldPlayersOverlay(isHost: Boolean, onClose: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize()) {
         OverlayHeader("UNSOLD PLAYERS", onClose)
         LazyColumn(contentPadding = PaddingValues(16.dp)) {
-            item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text("Kroos", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("87 OVR", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = GeoAccentAmber)
-                            Text("MID", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = GeoTextSecondary)
-                        }
-                    }
-                    if (isHost) {
-                        Button(
-                            onClick = {},
-                            colors = ButtonDefaults.buttonColors(containerColor = GeoSurfaceVariant),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.height(36.dp)
-                        ) {
-                            Text("RE-AUCTION", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
-                    }
-                }
+            item { UnsoldPlayerRow("Kroos", "87 OVR", "MID", "42 Cr", isHost) }
+            item { HorizontalDivider(color = GeoBorder, modifier = Modifier.padding(vertical = 8.dp)) }
+            item { UnsoldPlayerRow("Neymar Jr", "91 OVR", "ATT", "85 Cr", isHost) }
+        }
+    }
+}
+
+@Composable
+fun UnsoldPlayerRow(name: String, ovr: String, pos: String, lastValuation: String, isHost: Boolean) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Column {
+            Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(ovr, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = GeoAccentAmber)
+                Text(pos, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = GeoTextSecondary)
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text("LAST VALUATION: $lastValuation", fontSize = 10.sp, fontWeight = FontWeight.Black, color = GeoAccentRed)
+        }
+        if (isHost) {
+            Button(
+                onClick = {},
+                colors = ButtonDefaults.buttonColors(containerColor = GeoSurfaceVariant),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.height(36.dp)
+            ) {
+                Text("RE-AUCTION", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
     }

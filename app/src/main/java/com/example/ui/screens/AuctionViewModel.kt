@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.model.AuctionState
+import com.example.model.Team
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,9 +25,22 @@ class AuctionViewModel : ViewModel() {
     )
     val uiState: StateFlow<AuctionState> = _uiState.asStateFlow()
     
+    private val _teams = MutableStateFlow(
+        listOf(
+            Team("team_1", "RIT FC", true, 84),
+            Team("team_2", "THUNDER FC", false, 112),
+            Team("team_3", "MADRID FC", false, 137),
+            Team("team_4", "CITY FC", false, 91),
+            Team("team_5", "UNITED FC", false, 200)
+        )
+    )
+    val teams: StateFlow<List<Team>> = _teams.asStateFlow()
+
+    // Assuming current user is "RIT FC"
+    val currentUserTeamId = "team_1"
+    
     // Config
     val startingPrice = 20
-    val bidIncrement = 1
 
     init {
         startTimer()
@@ -42,6 +56,29 @@ class AuctionViewModel : ViewModel() {
             }
             _uiState.update { it.copy(status = "SOLD") }
         }
+    }
+
+    // Utility: Sort teams in the ticker based on remaining budget to show most active/wealthiest
+    fun getSortedTeams(): List<Team> {
+        return _teams.value.sortedByDescending { it.purseRemaining }
+    }
+
+    // Utility: Dynamically adjust increment buttons (+1, +5, +10) based on remaining budget
+    fun getDynamicIncrements(): Pair<Int, Int> {
+        val userTeam = _teams.value.find { it.id == currentUserTeamId }
+        val remainingBudget = userTeam?.purseRemaining ?: 0
+        val currentBid = _uiState.value.currentHighestBid
+        val availableHeadroom = remainingBudget - currentBid
+        
+        return when {
+            availableHeadroom >= 100 -> Pair(5, 10)
+            availableHeadroom >= 50 -> Pair(2, 5)
+            else -> Pair(1, 5)
+        }
+    }
+    
+    fun getCurrentUserPurse(): Int {
+        return _teams.value.find { it.id == currentUserTeamId }?.purseRemaining ?: 0
     }
 
     fun placeBid(increment: Int, teamName: String = "RIT FC") {
