@@ -1,0 +1,6 @@
+{
+  "name": "Football Auction",
+  "description": "Real-time multiplayer football player auction game.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
