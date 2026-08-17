@@ -1,6 +1,16 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +34,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,10 +47,15 @@ enum class AuctionOverlay { NONE, TEAM_VIEW, HISTORY, UNSOLD }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AuctionScreen(onAuctionEnd: () -> Unit) {
+fun AuctionScreen(
+    onAuctionEnd: () -> Unit,
+    viewModel: AuctionViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var currentOverlay by remember { mutableStateOf(AuctionOverlay.NONE) }
+    
+    val auctionState by viewModel.uiState.collectAsState()
 
     val teams = listOf("RIT FC" to 84, "THUNDER FC" to 112, "MADRID FC" to 137, "CITY FC" to 91, "UNITED FC" to 200)
     val isHost = true
@@ -135,17 +151,27 @@ fun AuctionScreen(onAuctionEnd: () -> Unit) {
                     Spacer(modifier = Modifier.height(16.dp))
                     
                     // 4 & 5. Info Row
-                    AuctionInfoRow()
+                    AuctionInfoRow(
+                        startingPrice = viewModel.startingPrice,
+                        currentBid = auctionState.currentHighestBid,
+                        highestBidder = auctionState.currentHighestBidderId ?: "NONE"
+                    )
                     
                     Spacer(modifier = Modifier.height(16.dp))
                     
                     // Timer
-                    CircularTimer()
+                    CircularTimer(
+                        seconds = auctionState.timerRemainingSeconds
+                    )
                     
                     Spacer(modifier = Modifier.height(16.dp))
                     
                     // 6. Bidding Controls
-                    BiddingControls()
+                    BiddingControls(
+                        currentBid = auctionState.currentHighestBid,
+                        increment = viewModel.bidIncrement,
+                        onBid = { amount -> viewModel.placeBid(amount) }
+                    )
                     
                     // 7. Host Controls
                     if (isHost) {
@@ -273,7 +299,7 @@ fun PremiumPlayerCard() {
 }
 
 @Composable
-fun AuctionInfoRow() {
+fun AuctionInfoRow(startingPrice: Int, currentBid: Int, highestBidder: String) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -282,7 +308,7 @@ fun AuctionInfoRow() {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
             Text("STARTING PRICE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = GeoTextSecondary, letterSpacing = 1.sp)
             Spacer(modifier = Modifier.height(4.dp))
-            Text("20 Cr", fontSize = 18.sp, fontWeight = FontWeight.Black, color = Color.White)
+            Text("$startingPrice Cr", fontSize = 18.sp, fontWeight = FontWeight.Black, color = Color.White)
         }
         
         Box(modifier = Modifier.width(1.dp).height(24.dp).background(GeoBorder))
@@ -290,7 +316,7 @@ fun AuctionInfoRow() {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1.2f)) {
             Text("CURRENT BID", fontSize = 11.sp, fontWeight = FontWeight.Black, color = GeoTextSecondary, letterSpacing = 1.sp)
             Spacer(modifier = Modifier.height(4.dp))
-            Text("72 Cr", fontSize = 28.sp, fontWeight = FontWeight.Black, color = GeoAccentAmber)
+            Text("$currentBid Cr", fontSize = 28.sp, fontWeight = FontWeight.Black, color = GeoAccentAmber)
         }
         
         Box(modifier = Modifier.width(1.dp).height(24.dp).background(GeoBorder))
@@ -298,16 +324,40 @@ fun AuctionInfoRow() {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
             Text("HIGHEST BIDDER", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = GeoTextSecondary, letterSpacing = 1.sp)
             Spacer(modifier = Modifier.height(4.dp))
-            Text("THUNDER FC", fontSize = 14.sp, fontWeight = FontWeight.Black, color = Color.White)
+            Text(highestBidder, fontSize = 14.sp, fontWeight = FontWeight.Black, color = Color.White)
         }
     }
 }
 
 @Composable
-fun CircularTimer() {
+fun CircularTimer(seconds: Int) {
+    val isWarning = seconds in 1..5
+    
+    val animatedColor by animateColorAsState(
+        targetValue = if (isWarning) GeoAccentRed else GeoAccentAmber,
+        animationSpec = tween(500),
+        label = "TimerColor"
+    )
+    
+    val infiniteTransition = rememberInfiniteTransition(label = "TimerPulse")
+    val scale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = if (isWarning) 1.15f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(500, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "TimerScale"
+    )
+
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(90.dp)
+        modifier = Modifier
+            .size(90.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawArc(
@@ -318,22 +368,25 @@ fun CircularTimer() {
                 style = Stroke(width = 6.dp.toPx())
             )
             drawArc(
-                color = GeoAccentAmber,
+                color = animatedColor,
                 startAngle = -90f,
-                sweepAngle = 360f * (7f / 10f),
+                sweepAngle = 360f * (seconds / 10f),
                 useCenter = false,
                 style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
             )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("07", fontSize = 32.sp, fontWeight = FontWeight.Black, color = Color.White)
-            Text("SEC", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GeoAccentAmber)
+            Text(seconds.toString().padStart(2, '0'), fontSize = 32.sp, fontWeight = FontWeight.Black, color = Color.White)
+            Text("SEC", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = animatedColor)
         }
     }
 }
 
 @Composable
-fun BiddingControls() {
+fun BiddingControls(currentBid: Int, increment: Int, onBid: (Int) -> Unit) {
+    val centerBid = currentBid + increment
+    val bigJump = increment * 5
+    
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         colors = CardDefaults.cardColors(containerColor = GeoSurfaceVariant),
@@ -348,39 +401,39 @@ fun BiddingControls() {
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Button(
-                    onClick = {},
+                    onClick = { onBid(increment) },
                     modifier = Modifier.weight(1f).height(56.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = GeoSurface)
                 ) {
-                    Text("+1 Cr", fontSize = 16.sp, fontWeight = FontWeight.Black, color = Color.White)
+                    Text("+$increment Cr", fontSize = 16.sp, fontWeight = FontWeight.Black, color = Color.White)
                 }
                 
                 Button(
-                    onClick = {},
+                    onClick = { onBid(increment) },
                     modifier = Modifier.weight(1.5f).height(56.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = GeoAccentEmerald)
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("BID", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha=0.7f), letterSpacing = 1.sp)
-                        Text("73 Cr", fontSize = 20.sp, fontWeight = FontWeight.Black, color = Color.White)
+                        Text("$centerBid Cr", fontSize = 20.sp, fontWeight = FontWeight.Black, color = Color.White)
                     }
                 }
                 
                 Button(
-                    onClick = {},
+                    onClick = { onBid(bigJump) },
                     modifier = Modifier.weight(1f).height(56.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = GeoSurface)
                 ) {
-                    Text("+5 Cr", fontSize = 16.sp, fontWeight = FontWeight.Black, color = Color.White)
+                    Text("+$bigJump Cr", fontSize = 16.sp, fontWeight = FontWeight.Black, color = Color.White)
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("BID INCREMENT: ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = GeoTextSecondary)
-                Text("1 Cr", fontSize = 12.sp, fontWeight = FontWeight.Black, color = GeoAccentAmber)
+                Text("$increment Cr", fontSize = 12.sp, fontWeight = FontWeight.Black, color = GeoAccentAmber)
             }
         }
     }
